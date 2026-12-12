@@ -8,12 +8,16 @@ const TRANSFER_LIMIT = 4 * 1024 * 1024;
 const ORIGIN_LIMIT = 7500;
 type OriginReader = (at: Origin) => Promise<Buffer | null>;
 type Route = Extract<ReturnType<typeof journey>,{found:true}>;
-type Delivery = { version: "WFD1"; route: string; package: string; checksum: string; origins: Origin[]; query: Query };
+export type Delivery = { version: "WFD1"; route: string; package: string; checksum: string; origins: Origin[]; query: Query };
 type Body = Omit<Delivery,"checksum">;
 
 function notation(route: Route) {
   const { proof: _proof, ...trip } = route;
   return JSON.stringify(trip);
+}
+
+export function routeStamp(route: Route) {
+  return digest(notation(route));
 }
 
 function relevant(directory: Directory, route: Route, request: Query) {
@@ -60,7 +64,7 @@ function sections(included: Fact[]) {
   return all;
 }
 
-function parseQuery(raw: unknown) {
+export function parseQuery(raw: unknown) {
   const row=fields(raw,["from","to","at","deadline","channel","kind"]);
   return query(row as unknown as Query);
 }
@@ -102,7 +106,7 @@ export function importRoute(raw: unknown) {
   const state=intake([{id:"DELIVERY",bytes}]);
   const facts=checked.sections.flatMap(section=>section.records.map(record=>decodeFact(record.type,record)));
   const reconstructed=journey(new Directory(state.items),request);
-  if (!reconstructed.found || digest(notation(reconstructed))!==row.route) return {ok:false as const,reason:"route cannot be reproduced from delivered data"};
+  if (!reconstructed.found || routeStamp(reconstructed)!==row.route) return {ok:false as const,reason:"route cannot be reproduced from delivered data"};
   const {proof:_localProof,...route}=reconstructed;
   return {ok:true as const,route,origins,bytes:bytes.length,recordCount:facts.length};
 }
@@ -120,7 +124,7 @@ export async function exportRoute(directory: Directory, request: Query, max: num
   }
   const bytes=pack(sections(relevant(directory,route,request)),2);
   if (bytes.length>max) return {delivered:false as const,reason:"independent edition exceeds transfer allowance",required:bytes.length};
-  const body:Body={version:"WFD1",route:digest(notation(route)),package:bytes.toString("base64"),
+  const body:Body={version:"WFD1",route:routeStamp(route),package:bytes.toString("base64"),
     origins:route.proof,query:request};
   const delivery={...body,checksum:digest(JSON.stringify(body))};
   if (!importRoute(delivery).ok) return {delivered:false as const,reason:"independent edition cannot retain the selected route"};

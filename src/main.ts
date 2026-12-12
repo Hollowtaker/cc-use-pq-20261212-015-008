@@ -16,6 +16,7 @@ import { deviceReview, footprint, proofList } from "./field/readout.js";
 
 import { editRequests, inspectEdited, reviewSet, writeNew } from "./field/receipts.js";
 import { checkReplacement, sourceExposure } from "./package/triage.js";
+import { recoverCatalog, RECOVERY_LIMIT } from "./field/recovery.js";
 
 const fileLimit=16*1024*1024;
 const syntax=new Map([
@@ -43,6 +44,7 @@ const syntax=new Map([
   ["connection","ID CHANNEL AT"],
   ["device-review","EDITION"],
   ["test-deliveries","REQUESTS BYTES"],
+  ["recover","REQUESTS BYTES OUTPUT"],
   ["review-set","RECEIPTS"],
   ["replacement","BUNDLE PATH BYTES REQUESTS"],
   ["exposure","BUNDLE BYTES REQUESTS"],
@@ -108,6 +110,12 @@ export async function main(args:string[]) {
   if (command==="audit") return auditOrigins(await jsonFile(tail[0]),locate);
   const directory=new Directory(state.items);
   if (command==="test-deliveries") return inspectEdited(directory,await jsonFile(tail[0],64*1024),num(tail[1],PACK_LIMIT),locate);
+  if (command==="recover") {
+    const result=await recoverCatalog(current,await jsonFile(tail[0],4*1024*1024),num(tail[1],RECOVERY_LIMIT));
+    await writeNew(tail[2],JSON.stringify(result));
+    return {spent:result.spent,conclusions:result.conclusions.map(item=>({device:item.device,status:item.status,
+      delivery:item.delivery?.bytes ?? null}))};
+  }
   if (command==="review-set") return reviewSet(directory,await jsonFile(tail[0]),locate);
   if (command==="device-review") return deviceReview(directory,await jsonFile(tail[0]),locate);
   if (command==="brief") return locationBrief(directory,tail[0],tail[1],num(tail[2]));
